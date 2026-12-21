@@ -11,7 +11,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import KeyboardButton, Message, ReplyKeyboardMarkup
 
 BOT_TOKEN = os.environ["9117017278:AAFZGkOSx3MxOiXjA_OSNgrpie7bIyZvwWo"]
-ADMIN_ID = int(os.environ.get("ADMIN_ID", "7013697907"))
+ADMIN_ID = int(os.environ.get("7013697907", "7013697907"))
 DB_PATH = os.environ.get("DB_PATH", "bot.db")
 
 MIN_BET = 1
