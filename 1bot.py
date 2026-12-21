@@ -5,7 +5,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
-BOT_TOKEN = os.environ["9117017278:AAFZGkOSx3MxOiXjA_OSNgrpie7bIyZvwWo"]
+BOT_TOKEN = os.environ["BOT_TOKEN"]
 WEBAPP_URL = os.environ.get(
     "WEBAPP_URL",
     "https://timofijtverdohlib50-web.github.io/hundodrop-bot/",
