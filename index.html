@@ -86,6 +86,7 @@
         <button id="slotsBtn">🎰 Слоты (1 ⭐)</button>
         <button id="coinBtn">🪙 Монетка (1 ⭐)</button>
         <button id="bonusBtn">🎁 Бонус 1–5 ⭐</button>
+        <button class="full" id="depositBtn">➕ Внести ⭐</button>
         <button class="full" id="withdrawBtn">💸 Вывод (от 91 ⭐)</button>
       </div>
     </div>
@@ -103,7 +104,8 @@
     const tg = window.Telegram?.WebApp;
     if (tg) { tg.ready(); tg.expand(); }
 
-    const ADMIN_USERNAME = "Timofey5013"; // Замени на свой @username без @
+    const ADMIN_USERNAME = "Timofey5013"; // Без @
+    const BOT_USERNAME = "Hundodrop_bot"; // Без @
     const BONUS_CD_MS = 24 * 60 * 60 * 1000;
     const userId = tg?.initDataUnsafe?.user?.id || "guest";
     const storageKey = `hundo_state_${userId}`;
@@ -145,7 +147,7 @@
     }
 
     function setBusy(busy) {
-      ["diceBtn", "slotsBtn", "coinBtn", "withdrawBtn"].forEach((id) => {
+      ["diceBtn", "slotsBtn", "coinBtn", "depositBtn", "withdrawBtn"].forEach((id) => {
         document.getElementById(id).disabled = busy;
       });
       if (!busy) updateBonusButton();
@@ -170,7 +172,7 @@
           stageEl.classList.remove("anim");
           const win = Math.random() < 0.20;
           if (win) {
-            state.balance += 2; // чистый профит +1 ⭐ при ставке 1 ⭐
+            state.balance += 2;
             stageEl.textContent = winFrame;
             logEl.textContent = `${mode}: победа! +1 ⭐`;
           } else {
@@ -200,6 +202,17 @@
       state.lastBonus = Date.now();
       save();
       logEl.textContent = `Бонус получен: +${reward} ⭐ (следующий через 24ч).`;
+    };
+
+    document.getElementById("depositBtn").onclick = () => {
+      const amount = Number(prompt("Сколько ⭐ внести?", "10"));
+      if (!amount || amount < 1) return;
+      const url = `https://t.me/${BOT_USERNAME}?start=dep_${Math.floor(amount)}`;
+      if (tg?.openTelegramLink) {
+        tg.openTelegramLink(url);
+      } else {
+        window.open(url, "_blank", "noopener");
+      }
     };
 
     document.getElementById("withdrawBtn").onclick = () => {
