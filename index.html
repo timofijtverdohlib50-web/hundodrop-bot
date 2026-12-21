@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HUNDO DROP</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #070d0a;
+      --card: #0e1a14;
+      --neon: #2cff7a;
+      --muted: #86b598;
+      --border: rgba(44, 255, 122, 0.35);
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: radial-gradient(circle at top, #10261a, var(--bg) 65%);
+      color: #eafff2;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 440px; margin: 0 auto; display: grid; gap: 12px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 0 24px rgba(44, 255, 122, 0.08);
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; color: var(--neon); text-shadow: 0 0 12px rgba(44, 255, 122, 0.45); }
+    .sub { color: var(--muted); font-size: 13px; margin: 0; }
+    .balance { font-size: 28px; font-weight: 800; color: var(--neon); margin-top: 8px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    button, input, textarea {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #08120d;
+      color: #eafff2;
+      padding: 12px;
+      font-size: 14px;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 700;
+      background: linear-gradient(180deg, #173b27, #0d2217);
+      border-color: var(--neon);
+      color: var(--neon);
+    }
+    button:active { transform: scale(0.98); }
+    .full { grid-column: 1 / -1; }
+    .log { font-size: 13px; color: var(--muted); min-height: 20px; white-space: pre-line; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>HUNDO DROP</h1>
+      <p class="sub" id="userLabel">Игрок: гость</p>
+      <div class="balance" id="balance">0 ⭐</div>
+    </div>
+
+    <div class="card grid">
+      <button id="playBtn">🎲 Играть (1 ⭐)</button>
+      <button id="bonusBtn">🎁 Бонус 1–5 ⭐</button>
+      <button class="full" id="withdrawBtn">💸 Вывод (от 91 ⭐)</button>
+    </div>
+
+    <div class="card" style="display:grid; gap:8px;">
+      <div class="sub">📣 Заказать рекламу</div>
+      <textarea id="adText" rows="2" placeholder="Текст объявления и ссылка"></textarea>
+      <input id="adStars" type="number" min="1" placeholder="Сколько ⭐ предлагаешь" />
+      <button id="adBtn">Отправить заявку</button>
+    </div>
+
+    <div class="card log" id="log">Готово к запуску из Telegram.</div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    const API_URL = ""; // Вставь URL бекенда (напр. Render), если подключишь API
+    let balance = 0;
+
+    const user = tg?.initDataUnsafe?.user;
+    if (user) {
+      document.getElementById("userLabel").textContent =
+        `Игрок: ${user.first_name || ""} (ID: ${user.id})`;
+    }
+
+    const logEl = document.getElementById("log");
+    const balEl = document.getElementById("balance");
+    const setLog = (msg) => { logEl.textContent = msg; };
+    const setBal = (val) => { balance = Math.max(0, val); balEl.textContent = `${balance} ⭐`; };
+
+    async function apiCall(path, payload = {}) {
+      if (!API_URL) return null;
+      const res = await fetch(`${API_URL}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: tg?.initData || "", ...payload }),
+      });
+      return res.json();
+    }
+
+    document.getElementById("playBtn").onclick = async () => {
+      if (API_URL) {
+        const data = await apiCall("/api/play", { bet: 1 });
+        if (data?.ok) { setBal(data.balance); setLog(data.message); return; }
+      }
+      if (balance < 1) return setLog("Недостаточно звёзд (мин. ставка 1 ⭐).");
+      const win = Math.random() < 0.20;
+      const delta = win ? 1 : -1;
+      setBal(balance + delta);
+      setLog(win ? "Победа! +1 ⭐ (локальный режим)" : "Мимо. -1 ⭐ (локальный режим)");
+    };
+
+    document.getElementById("bonusBtn").onclick = async () => {
+      if (API_URL) {
+        const data = await apiCall("/api/bonus");
+        if (data?.ok) { setBal(data.balance); setLog(data.message); return; }
+      }
+      const reward = Math.floor(Math.random() * 5) + 1;
+      setBal(balance + reward);
+      setLog(`Бонус: +${reward} ⭐ (локальный режим)`);
+    };
+
+    document.getElementById("withdrawBtn").onclick = async () => {
+      if (balance < 91) return setLog(`Нужно минимум 91 ⭐. Сейчас: ${balance} ⭐`);
+      if (API_URL) {
+        const data = await apiCall("/api/withdraw");
+        if (data?.ok) { setBal(data.balance); setLog(data.message); return; }
+      }
+      tg?.sendData?.(JSON.stringify({ action: "withdraw", stars: 91 }));
+      setLog("Запрос на вывод 91 ⭐ отправлен в бота.");
+    };
+
+    document.getElementById("adBtn").onclick = async () => {
+      const text = document.getElementById("adText").value.trim();
+      const stars = Number(document.getElementById("adStars").value);
+      if (!text || !stars || stars < 1) return setLog("Заполни текст и число звёзд.");
+      if (API_URL) {
+        const data = await apiCall("/api/ad", { text, stars });
+        if (data?.ok) return setLog(data.message);
+      }
+      tg?.sendData?.(JSON.stringify({ action: "ad", text, stars }));
+      setLog("Заявка на рекламу отправлена.");
+    };
+  </script>
+</body>
+</html>
