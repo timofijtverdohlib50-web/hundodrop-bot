@@ -19,7 +19,7 @@ WIN_CHANCE = 0.20
 PAYOUT_MULT = 1.8
 BONUS_MIN = 1
 BONUS_MAX = 5
-WITHDRAW_GIFT_STARS = 15
+WITHDRAW_GIFT_STARS = 91
 
 
 class AdStates(StatesGroup):
@@ -89,9 +89,9 @@ def roll_game(bet: int) -> tuple[bool, int]:
 def main_menu() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="🎲 Грати (1 ⭐)"), KeyboardButton(text="🎁 Бонус 1-5 ⭐")],
-            [KeyboardButton(text="👤 Профіль"), KeyboardButton(text="📣 Замовити рекламу")],
-            [KeyboardButton(text="💸 Вивід (подарунок 15 ⭐)")],
+            [KeyboardButton(text="🎲 Играть (1 ⭐)"), KeyboardButton(text="🎁 Бонус 1-5 ⭐")],
+            [KeyboardButton(text="👤 Профиль"), KeyboardButton(text="📣 Заказать рекламу")],
+            [KeyboardButton(text=f"💸 Вывод (подарок {WITHDRAW_GIFT_STARS} ⭐)")],
         ],
         resize_keyboard=True,
     )
@@ -104,10 +104,10 @@ dp = Dispatcher()
 @dp.message(CommandStart())
 async def cmd_start(message: Message) -> None:
     ensure_user(message.from_user.id)
-    await message.answer("Бот запущено в хмарі. Обирай дію:", reply_markup=main_menu())
+    await message.answer("Бот запущен в облаке. Выбирай действие:", reply_markup=main_menu())
 
 
-@dp.message(F.text == "👤 Профіль")
+@dp.message(F.text == "👤 Профиль")
 async def profile(message: Message) -> None:
     uid = message.from_user.id
     ensure_user(uid)
@@ -118,7 +118,7 @@ async def profile(message: Message) -> None:
     ).fetchone()
     conn.close()
     await message.answer(
-        f"ID: {uid}\nБаланс: {balance} ⭐\nІгор зіграно: {games_played}\nОстанній бонус: {last_bonus or 'ще не брав'}"
+        f"ID: {uid}\nБаланс: {balance} ⭐\nИгр сыграно: {games_played}\nПоследний бонус: {last_bonus or 'ещё не брал'}"
     )
 
 
@@ -131,7 +131,7 @@ async def bonus(message: Message) -> None:
     row = conn.execute("SELECT last_bonus FROM users WHERE user_id = ?", (uid,)).fetchone()
     if row and row[0] and now - datetime.fromisoformat(row[0]) < timedelta(hours=24):
         conn.close()
-        await message.answer("Бонус уже отримано. Спробуй через 24 години.")
+        await message.answer("Бонус уже получен. Попробуй через 24 часа.")
         return
     reward = random.randint(BONUS_MIN, BONUS_MAX)
     conn.execute(
@@ -140,10 +140,10 @@ async def bonus(message: Message) -> None:
     )
     conn.commit()
     conn.close()
-    await message.answer(f"Ти отримав бонус: +{reward} ⭐")
+    await message.answer(f"Ты получил бонус: +{reward} ⭐")
 
 
-@dp.message(F.text == "🎲 Грати (1 ⭐)")
+@dp.message(F.text == "🎲 Играть (1 ⭐)")
 async def play_game(message: Message) -> None:
     uid = message.from_user.id
     ensure_user(uid)
@@ -151,7 +151,7 @@ async def play_game(message: Message) -> None:
     balance = conn.execute("SELECT balance FROM users WHERE user_id = ?", (uid,)).fetchone()[0]
     if balance < MIN_BET:
         conn.close()
-        await message.answer(f"Недостатньо зірок. Мінімальна ставка: {MIN_BET} ⭐")
+        await message.answer(f"Недостаточно звёзд. Минимальная ставка: {MIN_BET} ⭐")
         return
 
     won, delta = roll_game(MIN_BET)
@@ -164,12 +164,12 @@ async def play_game(message: Message) -> None:
     conn.close()
 
     if won:
-        await message.answer(f"Перемога! +{delta} ⭐ (баланс: {new_balance} ⭐)")
+        await message.answer(f"Победа! +{delta} ⭐ (баланс: {new_balance} ⭐)")
     else:
         await message.answer(f"Мимо. {delta} ⭐ (баланс: {new_balance} ⭐)")
 
 
-@dp.message(F.text == "💸 Вивід (подарунок 15 ⭐)")
+@dp.message(F.text.startswith("💸 Вывод (подарок "))
 async def withdraw_gift(message: Message) -> None:
     uid = message.from_user.id
     ensure_user(uid)
@@ -177,7 +177,7 @@ async def withdraw_gift(message: Message) -> None:
     balance = conn.execute("SELECT balance FROM users WHERE user_id = ?", (uid,)).fetchone()[0]
     if balance < WITHDRAW_GIFT_STARS:
         conn.close()
-        await message.answer(f"Потрібно мінімум {WITHDRAW_GIFT_STARS} ⭐. У тебе: {balance} ⭐")
+        await message.answer(f"Нужно минимум {WITHDRAW_GIFT_STARS} ⭐. У тебя: {balance} ⭐")
         return
 
     now_str = datetime.utcnow().isoformat()
@@ -196,28 +196,28 @@ async def withdraw_gift(message: Message) -> None:
     username = f"@{message.from_user.username}" if message.from_user.username else "без username"
     await bot.send_message(
         ADMIN_ID,
-        f"🎁 Заявка на вивід #{req_id}\nВідправити подарунок за {WITHDRAW_GIFT_STARS} ⭐\nКористувач: {uid} ({username})",
+        f"🎁 Заявка на вывод #{req_id}\nОтправить подарок за {WITHDRAW_GIFT_STARS} ⭐\nПользователь: {uid} ({username})",
     )
-    await message.answer(f"Заявку #{req_id} створено. Адміну надіслано запит на подарунок за {WITHDRAW_GIFT_STARS} ⭐.")
+    await message.answer(f"Заявка #{req_id} создана. Админу отправлен запрос на подарок за {WITHDRAW_GIFT_STARS} ⭐.")
 
 
-@dp.message(F.text == "📣 Замовити рекламу")
+@dp.message(F.text == "📣 Заказать рекламу")
 async def ad_start(message: Message, state: FSMContext) -> None:
     await state.set_state(AdStates.waiting_text)
-    await message.answer("Надішли текст оголошення та посилання для реклами:")
+    await message.answer("Отправь текст объявления и ссылку для рекламы:")
 
 
 @dp.message(AdStates.waiting_text)
 async def ad_text(message: Message, state: FSMContext) -> None:
     await state.update_data(ad_text=message.text)
     await state.set_state(AdStates.waiting_stars)
-    await message.answer("Скільки ⭐ готовий віддати за розміщення (числом)?")
+    await message.answer("Сколько ⭐ готов отдать за размещение (числом)?")
 
 
 @dp.message(AdStates.waiting_stars)
 async def ad_stars(message: Message, state: FSMContext) -> None:
     if not message.text or not message.text.isdigit() or int(message.text) <= 0:
-        await message.answer("Введи додатне число зірок, наприклад: 25")
+        await message.answer("Введи положительное число звёзд, например: 25")
         return
     stars = int(message.text)
     data = await state.get_data()
@@ -235,9 +235,9 @@ async def ad_stars(message: Message, state: FSMContext) -> None:
 
     await bot.send_message(
         ADMIN_ID,
-        f"📣 Заявка на рекламу #{ad_id}\nВід: {message.from_user.id}\nПропонує: {stars} ⭐\n\n{text}",
+        f"📣 Заявка на рекламу #{ad_id}\nОт: {message.from_user.id}\nПредлагает: {stars} ⭐\n\n{text}",
     )
-    await message.answer(f"Заявку #{ad_id} надіслано адміну. Домовимось у переписці.")
+    await message.answer(f"Заявка #{ad_id} отправлена админу. Договоримся в переписке.")
 
 
 async def main() -> None:
