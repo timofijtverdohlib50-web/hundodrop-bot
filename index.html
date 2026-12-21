@@ -32,24 +32,41 @@
     h1 { margin: 0 0 6px; font-size: 22px; color: var(--neon); text-shadow: 0 0 12px rgba(44, 255, 122, 0.45); }
     .sub { color: var(--muted); font-size: 13px; margin: 0; }
     .balance { font-size: 28px; font-weight: 800; color: var(--neon); margin-top: 8px; }
+    .stage {
+      height: 76px;
+      display: grid;
+      place-items: center;
+      font-size: 36px;
+      border-radius: 12px;
+      background: #08120d;
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+      letter-spacing: 6px;
+    }
+    .anim { animation: pulseSpin 0.55s ease-in-out infinite; }
+    @keyframes pulseSpin {
+      0% { transform: scale(1) rotate(0deg); }
+      50% { transform: scale(1.14) rotate(8deg); }
+      100% { transform: scale(1) rotate(-8deg); }
+    }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    button, input, textarea {
+    button, a.btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
       width: 100%;
       border-radius: 12px;
-      border: 1px solid var(--border);
-      background: #08120d;
-      color: #eafff2;
+      border: 1px solid var(--neon);
+      background: linear-gradient(180deg, #173b27, #0d2217);
+      color: var(--neon);
       padding: 12px;
       font-size: 14px;
-    }
-    button {
-      cursor: pointer;
       font-weight: 700;
-      background: linear-gradient(180deg, #173b27, #0d2217);
-      border-color: var(--neon);
-      color: var(--neon);
+      cursor: pointer;
     }
-    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button:active, a.btn:active { transform: scale(0.98); }
     .full { grid-column: 1 / -1; }
     .log { font-size: 13px; color: var(--muted); min-height: 20px; white-space: pre-line; }
   </style>
@@ -62,93 +79,142 @@
       <div class="balance" id="balance">0 ⭐</div>
     </div>
 
-    <div class="card grid">
-      <button id="playBtn">🎲 Играть (1 ⭐)</button>
-      <button id="bonusBtn">🎁 Бонус 1–5 ⭐</button>
-      <button class="full" id="withdrawBtn">💸 Вывод (от 91 ⭐)</button>
+    <div class="card">
+      <div class="stage" id="stage">🎲 🎰 🪙</div>
+      <div class="grid">
+        <button id="diceBtn">🎲 Кубик (1 ⭐)</button>
+        <button id="slotsBtn">🎰 Слоты (1 ⭐)</button>
+        <button id="coinBtn">🪙 Монетка (1 ⭐)</button>
+        <button id="bonusBtn">🎁 Бонус 1–5 ⭐</button>
+        <button class="full" id="withdrawBtn">💸 Вывод (от 91 ⭐)</button>
+      </div>
     </div>
 
-    <div class="card" style="display:grid; gap:8px;">
-      <div class="sub">📣 Заказать рекламу</div>
-      <textarea id="adText" rows="2" placeholder="Текст объявления и ссылка"></textarea>
-      <input id="adStars" type="number" min="1" placeholder="Сколько ⭐ предлагаешь" />
-      <button id="adBtn">Отправить заявку</button>
+    <div class="card">
+      <a class="btn" id="adsLink" href="https://t.me/ADMIN_USERNAME" target="_blank" rel="noopener">
+        📣 Реклама — написать админу
+      </a>
     </div>
 
-    <div class="card log" id="log">Готово к запуску из Telegram.</div>
+    <div class="card log" id="log">Готово.</div>
   </div>
 
   <script>
     const tg = window.Telegram?.WebApp;
     if (tg) { tg.ready(); tg.expand(); }
 
-    const API_URL = ""; // Вставь URL бекенда (напр. Render), если подключишь API
-    let balance = 0;
+    const ADMIN_USERNAME = "ADMIN_USERNAME"; // Замени на свой @username без @
+    const BONUS_CD_MS = 24 * 60 * 60 * 1000;
+    const userId = tg?.initDataUnsafe?.user?.id || "guest";
+    const storageKey = `hundo_state_${userId}`;
 
-    const user = tg?.initDataUnsafe?.user;
-    if (user) {
-      document.getElementById("userLabel").textContent =
-        `Игрок: ${user.first_name || ""} (ID: ${user.id})`;
+    document.getElementById("adsLink").href = `https://t.me/${ADMIN_USERNAME}`;
+    if (tg?.initDataUnsafe?.user) {
+      const u = tg.initDataUnsafe.user;
+      document.getElementById("userLabel").textContent = `Игрок: ${u.first_name || ""} (ID: ${u.id})`;
     }
 
-    const logEl = document.getElementById("log");
+    let state = JSON.parse(localStorage.getItem(storageKey) || '{"balance":0,"lastBonus":0}');
+    const stageEl = document.getElementById("stage");
     const balEl = document.getElementById("balance");
-    const setLog = (msg) => { logEl.textContent = msg; };
-    const setBal = (val) => { balance = Math.max(0, val); balEl.textContent = `${balance} ⭐`; };
+    const logEl = document.getElementById("log");
+    const bonusBtn = document.getElementById("bonusBtn");
 
-    async function apiCall(path, payload = {}) {
-      if (!API_URL) return null;
-      const res = await fetch(`${API_URL}${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ initData: tg?.initData || "", ...payload }),
-      });
-      return res.json();
+    function save() {
+      localStorage.setItem(storageKey, JSON.stringify(state));
+      balEl.textContent = `${state.balance} ⭐`;
+      updateBonusButton();
     }
 
-    document.getElementById("playBtn").onclick = async () => {
-      if (API_URL) {
-        const data = await apiCall("/api/play", { bet: 1 });
-        if (data?.ok) { setBal(data.balance); setLog(data.message); return; }
-      }
-      if (balance < 1) return setLog("Недостаточно звёзд (мин. ставка 1 ⭐).");
-      const win = Math.random() < 0.20;
-      const delta = win ? 1 : -1;
-      setBal(balance + delta);
-      setLog(win ? "Победа! +1 ⭐ (локальный режим)" : "Мимо. -1 ⭐ (локальный режим)");
-    };
+    function fmtLeft(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      return `${h}ч ${m}м`;
+    }
 
-    document.getElementById("bonusBtn").onclick = async () => {
-      if (API_URL) {
-        const data = await apiCall("/api/bonus");
-        if (data?.ok) { setBal(data.balance); setLog(data.message); return; }
+    function updateBonusButton() {
+      const left = (state.lastBonus || 0) + BONUS_CD_MS - Date.now();
+      if (left > 0) {
+        bonusBtn.disabled = true;
+        bonusBtn.textContent = `⏳ Бонус через ${fmtLeft(left)}`;
+      } else {
+        bonusBtn.disabled = false;
+        bonusBtn.textContent = "🎁 Бонус 1–5 ⭐";
       }
+    }
+
+    function setBusy(busy) {
+      ["diceBtn", "slotsBtn", "coinBtn", "withdrawBtn"].forEach((id) => {
+        document.getElementById(id).disabled = busy;
+      });
+      if (!busy) updateBonusButton();
+    }
+
+    function playAnimated(mode, frames, winFrame, loseFrame) {
+      if (state.balance < 1) {
+        logEl.textContent = "Недостаточно звёзд (мин. ставка 1 ⭐).";
+        return;
+      }
+      setBusy(true);
+      state.balance -= 1;
+      save();
+
+      let i = 0;
+      stageEl.classList.add("anim");
+      const timer = setInterval(() => {
+        stageEl.textContent = frames[i % frames.length];
+        i++;
+        if (i >= 10) {
+          clearInterval(timer);
+          stageEl.classList.remove("anim");
+          const win = Math.random() < 0.20;
+          if (win) {
+            state.balance += 2; // чистый профит +1 ⭐ при ставке 1 ⭐
+            stageEl.textContent = winFrame;
+            logEl.textContent = `${mode}: победа! +1 ⭐`;
+          } else {
+            stageEl.textContent = loseFrame;
+            logEl.textContent = `${mode}: мимо. -1 ⭐`;
+          }
+          save();
+          setBusy(false);
+        }
+      }, 90);
+    }
+
+    document.getElementById("diceBtn").onclick = () =>
+      playAnimated("Кубик", ["🎲", "⚀", "⚂", "⚄", "⚅"], "⚅", "⚁");
+
+    document.getElementById("slotsBtn").onclick = () =>
+      playAnimated("Слоты", ["🍋 🍒 ⭐", "⭐ 🍋 🍒", "🍒 ⭐ 🍋"], "⭐ ⭐ ⭐", "🍋 🍒 🍇");
+
+    document.getElementById("coinBtn").onclick = () =>
+      playAnimated("Монетка", ["🪙", "🟢", "⚫"], "🟢", "⚫");
+
+    bonusBtn.onclick = () => {
+      const left = (state.lastBonus || 0) + BONUS_CD_MS - Date.now();
+      if (left > 0) return updateBonusButton();
       const reward = Math.floor(Math.random() * 5) + 1;
-      setBal(balance + reward);
-      setLog(`Бонус: +${reward} ⭐ (локальный режим)`);
+      state.balance += reward;
+      state.lastBonus = Date.now();
+      save();
+      logEl.textContent = `Бонус получен: +${reward} ⭐ (следующий через 24ч).`;
     };
 
-    document.getElementById("withdrawBtn").onclick = async () => {
-      if (balance < 91) return setLog(`Нужно минимум 91 ⭐. Сейчас: ${balance} ⭐`);
-      if (API_URL) {
-        const data = await apiCall("/api/withdraw");
-        if (data?.ok) { setBal(data.balance); setLog(data.message); return; }
+    document.getElementById("withdrawBtn").onclick = () => {
+      if (state.balance < 91) {
+        logEl.textContent = `Нужно минимум 91 ⭐. Сейчас: ${state.balance} ⭐`;
+        return;
       }
+      state.balance -= 91;
+      save();
       tg?.sendData?.(JSON.stringify({ action: "withdraw", stars: 91 }));
-      setLog("Запрос на вывод 91 ⭐ отправлен в бота.");
+      logEl.textContent = "Заявка на вывод 91 ⭐ отправлена.";
     };
 
-    document.getElementById("adBtn").onclick = async () => {
-      const text = document.getElementById("adText").value.trim();
-      const stars = Number(document.getElementById("adStars").value);
-      if (!text || !stars || stars < 1) return setLog("Заполни текст и число звёзд.");
-      if (API_URL) {
-        const data = await apiCall("/api/ad", { text, stars });
-        if (data?.ok) return setLog(data.message);
-      }
-      tg?.sendData?.(JSON.stringify({ action: "ad", text, stars }));
-      setLog("Заявка на рекламу отправлена.");
-    };
+    save();
+    setInterval(updateBonusButton, 30000);
   </script>
 </body>
 </html>
