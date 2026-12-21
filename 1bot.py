@@ -19,6 +19,7 @@ WIN_CHANCE = 0.20
 PAYOUT_MULT = 1.8
 BONUS_MIN = 1
 BONUS_MAX = 5
+WITHDRAW_GIFT_STARS = 15
 
 
 class AdStates(StatesGroup):
@@ -46,6 +47,17 @@ def get_db() -> sqlite3.Connection:
             stars INTEGER NOT NULL,
             text TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'pending'
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS withdrawals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            stars INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL
         )
         """
     )
@@ -79,6 +91,7 @@ def main_menu() -> ReplyKeyboardMarkup:
         keyboard=[
             [KeyboardButton(text="🎲 Грати (1 ⭐)"), KeyboardButton(text="🎁 Бонус 1-5 ⭐")],
             [KeyboardButton(text="👤 Профіль"), KeyboardButton(text="📣 Замовити рекламу")],
+            [KeyboardButton(text="💸 Вивід (подарунок 15 ⭐)")],
         ],
         resize_keyboard=True,
     )
@@ -91,10 +104,7 @@ dp = Dispatcher()
 @dp.message(CommandStart())
 async def cmd_start(message: Message) -> None:
     ensure_user(message.from_user.id)
-    await message.answer(
-        "Бот запущено в хмарі. Обирай дію:",
-        reply_markup=main_menu(),
-    )
+    await message.answer("Бот запущено в хмарі. Обирай дію:", reply_markup=main_menu())
 
 
 @dp.message(F.text == "👤 Профіль")
@@ -102,12 +112,11 @@ async def profile(message: Message) -> None:
     uid = message.from_user.id
     ensure_user(uid)
     conn = get_db()
-    row = conn.execute(
+    balance, games_played, last_bonus = conn.execute(
         "SELECT balance, games_played, last_bonus FROM users WHERE user_id = ?",
         (uid,),
     ).fetchone()
     conn.close()
-    balance, games_played, last_bonus = row
     await message.answer(
         f"ID: {uid}\nБаланс: {balance} ⭐\nІгор зіграно: {games_played}\nОстанній бонус: {last_bonus or 'ще не брав'}"
     )
@@ -120,12 +129,10 @@ async def bonus(message: Message) -> None:
     now = datetime.utcnow()
     conn = get_db()
     row = conn.execute("SELECT last_bonus FROM users WHERE user_id = ?", (uid,)).fetchone()
-    if row and row[0]:
-        last_dt = datetime.fromisoformat(row[0])
-        if now - last_dt < timedelta(hours=24):
-            conn.close()
-            await message.answer("Бонус уже отримано. Спробуй через 24 години.")
-            return
+    if row and row[0] and now - datetime.fromisoformat(row[0]) < timedelta(hours=24):
+        conn.close()
+        await message.answer("Бонус уже отримано. Спробуй через 24 години.")
+        return
     reward = random.randint(BONUS_MIN, BONUS_MAX)
     conn.execute(
         "UPDATE users SET balance = balance + ?, last_bonus = ? WHERE user_id = ?",
@@ -141,8 +148,7 @@ async def play_game(message: Message) -> None:
     uid = message.from_user.id
     ensure_user(uid)
     conn = get_db()
-    row = conn.execute("SELECT balance FROM users WHERE user_id = ?", (uid,)).fetchone()
-    balance = row[0] if row else 0
+    balance = conn.execute("SELECT balance FROM users WHERE user_id = ?", (uid,)).fetchone()[0]
     if balance < MIN_BET:
         conn.close()
         await message.answer(f"Недостатньо зірок. Мінімальна ставка: {MIN_BET} ⭐")
@@ -161,6 +167,38 @@ async def play_game(message: Message) -> None:
         await message.answer(f"Перемога! +{delta} ⭐ (баланс: {new_balance} ⭐)")
     else:
         await message.answer(f"Мимо. {delta} ⭐ (баланс: {new_balance} ⭐)")
+
+
+@dp.message(F.text == "💸 Вивід (подарунок 15 ⭐)")
+async def withdraw_gift(message: Message) -> None:
+    uid = message.from_user.id
+    ensure_user(uid)
+    conn = get_db()
+    balance = conn.execute("SELECT balance FROM users WHERE user_id = ?", (uid,)).fetchone()[0]
+    if balance < WITHDRAW_GIFT_STARS:
+        conn.close()
+        await message.answer(f"Потрібно мінімум {WITHDRAW_GIFT_STARS} ⭐. У тебе: {balance} ⭐")
+        return
+
+    now_str = datetime.utcnow().isoformat()
+    conn.execute(
+        "UPDATE users SET balance = balance - ? WHERE user_id = ?",
+        (WITHDRAW_GIFT_STARS, uid),
+    )
+    cur = conn.execute(
+        "INSERT INTO withdrawals (user_id, stars, created_at) VALUES (?, ?, ?)",
+        (uid, WITHDRAW_GIFT_STARS, now_str),
+    )
+    req_id = cur.lastrowid
+    conn.commit()
+    conn.close()
+
+    username = f"@{message.from_user.username}" if message.from_user.username else "без username"
+    await bot.send_message(
+        ADMIN_ID,
+        f"🎁 Заявка на вивід #{req_id}\nВідправити подарунок за {WITHDRAW_GIFT_STARS} ⭐\nКористувач: {uid} ({username})",
+    )
+    await message.answer(f"Заявку #{req_id} створено. Адміну надіслано запит на подарунок за {WITHDRAW_GIFT_STARS} ⭐.")
 
 
 @dp.message(F.text == "📣 Замовити рекламу")
